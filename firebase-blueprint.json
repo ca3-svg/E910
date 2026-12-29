@@ -1,0 +1,260 @@
+{
+  "entities": {
+    "HealthRecord": {
+      "title": "HealthRecord",
+      "description": "A provenance-tagged health observation, device-processed estimate, raw signal, or clinical record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owning user." },
+        "category": {
+          "type": "string",
+          "enum": ["WEIGHT", "GLUCOSE", "ENERGY", "MOOD", "PAIN", "INFLAMMATION", "SLEEP", "ACTIVITY", "FOOD_ALLERGY", "LAB_RESULT", "MEDICATION_NOTE", "SYMPTOM"],
+          "description": "Tracked health dimension."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["RAW_SIGNAL", "DEVICE_PROCESSED_ESTIMATE", "USER_OBSERVATION", "CLINICAL_RECORD"],
+          "description": "Data provenance classification."
+        },
+        "sourceName": { "type": "string", "description": "Human-readable source label (e.g., Manual Entry, Dexcom G7 CSV, Vitafit Scale)." },
+        "title": { "type": "string", "description": "Concise label for the entry." },
+        "numericValue": { "type": "number", "description": "Optional numeric reading value." },
+        "textValue": { "type": "string", "description": "Optional qualitative or categorical value." },
+        "unit": { "type": "string", "description": "Measurement unit (e.g., kg, mmol/L, mg/dL, /10, min)." },
+        "recordedAtEpochMs": { "type": "integer", "description": "Observation timestamp in UTC epoch milliseconds." },
+        "timezoneOffset": { "type": "string", "description": "Local timezone offset string at recording time (e.g., UTC-08:00)." },
+        "notes": { "type": "string", "description": "Optional user context, symptoms, food, or environment notes." },
+        "qualityNote": { "type": "string", "description": "Limitations, confidence, or missing-context note." },
+        "unvalidated": { "type": "boolean", "description": "True when the source or metric has not been clinically validated." },
+        "importBatchId": { "type": "string", "description": "Optional reference to an import_batches document ID." },
+        "rawCaptureId": { "type": "string", "description": "Optional reference to a raw_captures document ID." },
+        "parserVersion": { "type": "string", "description": "Optional parser version string used to derive this metric." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "category", "sourceType", "sourceName", "title", "unit", "recordedAtEpochMs", "timezoneOffset", "unvalidated", "createdAt", "updatedAt"]
+    },
+    "RawCapture": {
+      "title": "RawCapture",
+      "description": "Metadata envelope for an untouched raw device or file payload archived in ordered chunks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sourcePipeline": { "type": "string" },
+        "captureKind": { "type": "string" },
+        "deviceFingerprint": { "type": "string" },
+        "byteLength": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "sha256": { "type": "string" },
+        "parserVersion": { "type": "string" },
+        "startedAtEpochMs": { "type": "integer" },
+        "endedAtEpochMs": { "type": "integer" },
+        "timezoneOffset": { "type": "string" },
+        "unvalidated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sourcePipeline", "captureKind", "deviceFingerprint", "byteLength", "chunkCount", "sha256", "parserVersion", "startedAtEpochMs", "endedAtEpochMs", "timezoneOffset", "unvalidated", "createdAt", "updatedAt"]
+    },
+    "RawChunk": {
+      "title": "RawChunk",
+      "description": "Ordered base64 chunk (<= 128 KB raw bytes) belonging to a RawCapture.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chunkIndex": { "type": "integer" },
+        "rawByteLength": { "type": "integer" },
+        "base64Data": { "type": "string" },
+        "sha256": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "chunkIndex", "rawByteLength", "base64Data", "sha256", "createdAt", "updatedAt"]
+    },
+    "SyncStatus": {
+      "title": "SyncStatus",
+      "description": "Per-source synchronization status summary and offline queue count.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sourceKey": { "type": "string" },
+        "state": { "type": "string", "enum": ["IDLE", "SYNCING", "QUEUED_OFFLINE", "PERMISSION_NEEDED", "ERROR"] },
+        "lastSyncedAtEpochMs": { "type": "integer" },
+        "lastSummary": { "type": "string" },
+        "pendingQueueCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sourceKey", "state", "lastSyncedAtEpochMs", "lastSummary", "pendingQueueCount", "createdAt", "updatedAt"]
+    },
+    "GattSnapshot": {
+      "title": "GattSnapshot",
+      "description": "Local BLE GATT discovery snapshot for an unverified peripheral such as the E910 (capabilities to be discovered, not confirmed).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceFingerprint": { "type": "string" },
+        "mtuNegotiated": { "type": "integer" },
+        "serviceCount": { "type": "integer" },
+        "characteristicCount": { "type": "integer" },
+        "summaryJson": { "type": "string" },
+        "probedAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceFingerprint", "mtuNegotiated", "serviceCount", "characteristicCount", "summaryJson", "probedAtEpochMs", "createdAt", "updatedAt"]
+    },
+    "DiagnosticEvent": {
+      "title": "DiagnosticEvent",
+      "description": "Developer-facing telemetry event covering sync timing, BLE status, parser issues, and mapping gaps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARN", "ERROR"] },
+        "subsystem": { "type": "string", "enum": ["BLE", "HC", "CSV", "PARSER", "SYNC", "CLOUD"] },
+        "eventCode": { "type": "string" },
+        "message": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "errorCode": { "type": "string" },
+        "mappingField": { "type": "string" },
+        "deviceFingerprint": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "osApi": { "type": "integer" },
+        "occurredAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "severity", "subsystem", "eventCode", "message", "durationMs", "errorCode", "mappingField", "deviceFingerprint", "appVersion", "osApi", "occurredAtEpochMs", "createdAt", "updatedAt"]
+    },
+    "DiagnosticReport": {
+      "title": "DiagnosticReport",
+      "description": "Privacy-gated developer diagnostic bundle and optional engineering-only AI review output.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "redactionLevel": { "type": "string", "enum": ["METADATA_ONLY", "MASKED_SAMPLES", "OPT_IN_READINGS"] },
+        "bundleJson": { "type": "string" },
+        "aiReviewText": { "type": "string" },
+        "eventCount": { "type": "integer" },
+        "generatedAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "redactionLevel", "bundleJson", "aiReviewText", "eventCount", "generatedAtEpochMs", "createdAt", "updatedAt"]
+    },
+    "ImportBatch": {
+      "title": "ImportBatch",
+      "description": "Metadata record for a user-initiated file import such as a Dexcom G7 Clarity CSV.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "fileName": { "type": "string" },
+        "recordCount": { "type": "integer" },
+        "unit": { "type": "string" },
+        "timezoneNote": { "type": "string" },
+        "dateRangeLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sourceName", "fileName", "recordCount", "unit", "timezoneNote", "dateRangeLabel", "createdAt", "updatedAt"]
+    },
+    "DueDiligenceState": {
+      "title": "DueDiligenceState",
+      "description": "Owner review state for an item in the E910 supplier due-diligence checklist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemNumber": { "type": "integer" },
+        "category": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["NOT_ASKED", "ASKED", "ANSWERED", "VERIFIED", "BLOCKER"]
+        },
+        "answerNote": { "type": "string" },
+        "evidenceRef": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemNumber", "category", "status", "answerNote", "evidenceRef", "createdAt", "updatedAt"]
+    },
+    "VisitPrep": {
+      "title": "VisitPrep",
+      "description": "Clinician appointment summary and discussion questions prepared from user records.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "timeWindow": { "type": "string" },
+        "summary": { "type": "string" },
+        "limitations": { "type": "string" },
+        "questions": { "type": "array" },
+        "evidenceCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "timeWindow", "summary", "limitations", "questions", "evidenceCount", "createdAt", "updatedAt"]
+    },
+    "CoachMessage": {
+      "title": "CoachMessage",
+      "description": "Message in the user's private Health Coach conversation thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["USER", "COACH"] },
+        "text": { "type": "string" },
+        "evidenceNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "text", "evidenceNote", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/health_records/{recordId}": {
+      "schema": { "$ref": "#/entities/HealthRecord" },
+      "description": "Private provenance-tagged health observations, device estimates, raw signals, and clinical entries."
+    },
+    "/users/{userId}/raw_captures/{captureId}": {
+      "schema": { "$ref": "#/entities/RawCapture" },
+      "description": "Immutable raw capture metadata envelopes linked to chunked payloads."
+    },
+    "/users/{userId}/raw_captures/{captureId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/RawChunk" },
+      "description": "Immutable base64 chunks (<= 128 KB raw bytes) storing untouched device/CSV payloads."
+    },
+    "/users/{userId}/sync_status/{sourceKey}": {
+      "schema": { "$ref": "#/entities/SyncStatus" },
+      "description": "Latest per-source sync status and pending local queue count."
+    },
+    "/users/{userId}/gatt_snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/GattSnapshot" },
+      "description": "Immutable local BLE GATT discovery snapshots."
+    },
+    "/users/{userId}/diagnostic_events/{eventId}": {
+      "schema": { "$ref": "#/entities/DiagnosticEvent" },
+      "description": "Immutable developer diagnostic events."
+    },
+    "/users/{userId}/diagnostic_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DiagnosticReport" },
+      "description": "Immutable privacy-gated diagnostic bundles and engineering AI review notes."
+    },
+    "/users/{userId}/import_batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ImportBatch" },
+      "description": "Audit log of CSV or file imports performed by the user."
+    },
+    "/users/{userId}/due_diligence/{itemId}": {
+      "schema": { "$ref": "#/entities/DueDiligenceState" },
+      "description": "User tracking state for the 21-item E910 supplier due-diligence checklist."
+    },
+    "/users/{userId}/visit_preps/{prepId}": {
+      "schema": { "$ref": "#/entities/VisitPrep" },
+      "description": "Saved clinician visit summaries and questions."
+    },
+    "/users/{userId}/coach_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CoachMessage" },
+      "description": "Private AI Health Coach conversation history."
+    }
+  }
+}

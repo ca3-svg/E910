@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Health Coach</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_journal">Journal</string>
+    <string name="nav_trends">Trends</string>
+    <string name="nav_coach">Coach</string>
+    <string name="nav_devices">Devices</string>
+    <string name="auth_subtitle">Your private, evidence-first personal health journal and coaching companion.</string>
+    <string name="auth_disclaimer">Tracks provenance, timestamps, units, and uncertainty. Does not diagnose medical conditions or recommend medication changes. E910 GATT and ECG capabilities remain to be discovered, not confirmed.</string>
+    <string name="e910_status_title">E910 Capabilities: To Be Discovered</string>
+    <string name="e910_status_summary">All E910 GATT services, characteristics, and ECG capabilities are to be discovered (not confirmed). Open BLE probing runs read-only by default; Veepoo documents are kept strictly for risk review.</string>
+    <string name="not_medical_advice">Informational only — not medical advice or diagnosis. Always review changes with your clinician.</string>
+    <string name="diagnostics_mode_banner">Engineering Diagnostics — Not Health Advice</string>
+    <string name="diagnostics_mode_subtitle">Local BLE inspection, sync telemetry, and parser errors stay completely separate from Personal Health Coaching. Reports default to structure and metadata only.</string>
+    <string name="web_companion_note">Cloud records use Google Sign-In and Firestore behind replaceable provider interfaces so a companion web app or future backend can use the same canonical schema.</string>
+    <string name="hc_rationale_title">Health Connect Data Usage &amp; Privacy</string>
+    <string name="hc_rationale_body">Health Coach requests read-only access to weight, body fat, heart rate, sleep, steps, oxygen saturation, body temperature, and blood glucose strictly to display your personal trends, archive records in your private account, and help prepare clinician visit notes. Data is never sold or shared with advertisers, and diagnostic exports redact health readings by default.</string>
+</resources>

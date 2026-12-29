@@ -1,0 +1,416 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidHealthCategory(cat) {
+      return cat in [
+        'WEIGHT', 'GLUCOSE', 'ENERGY', 'MOOD', 'PAIN', 'INFLAMMATION',
+        'SLEEP', 'ACTIVITY', 'FOOD_ALLERGY', 'LAB_RESULT', 'MEDICATION_NOTE', 'SYMPTOM'
+      ];
+    }
+
+    function isValidSourceType(src) {
+      return src in [
+        'RAW_SIGNAL', 'DEVICE_PROCESSED_ESTIMATE', 'USER_OBSERVATION', 'CLINICAL_RECORD'
+      ];
+    }
+
+    function isValidHealthRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        isValidHealthCategory(data.category) &&
+        isValidSourceType(data.sourceType) &&
+        data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 100 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.unit is string && data.unit.size() <= 40 &&
+        data.recordedAtEpochMs is int && data.recordedAtEpochMs > 0 && data.recordedAtEpochMs <= 4102444800000 &&
+        data.timezoneOffset is string && data.timezoneOffset.size() >= 1 && data.timezoneOffset.size() <= 16 &&
+        data.unvalidated is bool &&
+        (!('numericValue' in data) || (data.numericValue is number && data.numericValue >= -100000 && data.numericValue <= 100000)) &&
+        (!('textValue' in data) || (data.textValue is string && data.textValue.size() <= 500)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        (!('qualityNote' in data) || (data.qualityNote is string && data.qualityNote.size() <= 300)) &&
+        (!('importBatchId' in data) || (data.importBatchId is string && data.importBatchId.size() <= 128)) &&
+        (!('rawCaptureId' in data) || (data.rawCaptureId is string && data.rawCaptureId.size() <= 128)) &&
+        (!('parserVersion' in data) || (data.parserVersion is string && data.parserVersion.size() <= 30)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRawCapture(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.sourcePipeline is string && data.sourcePipeline.size() >= 1 && data.sourcePipeline.size() <= 40 &&
+        data.captureKind is string && data.captureKind.size() >= 1 && data.captureKind.size() <= 40 &&
+        data.deviceFingerprint is string && data.deviceFingerprint.size() >= 1 && data.deviceFingerprint.size() <= 40 &&
+        data.byteLength is int && data.byteLength >= 0 && data.byteLength <= 52428800 &&
+        data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 512 &&
+        data.sha256 is string && data.sha256.size() == 64 &&
+        data.parserVersion is string && data.parserVersion.size() >= 1 && data.parserVersion.size() <= 30 &&
+        data.startedAtEpochMs is int && data.startedAtEpochMs > 0 && data.startedAtEpochMs <= 4102444800000 &&
+        data.endedAtEpochMs is int && data.endedAtEpochMs > 0 && data.endedAtEpochMs <= 4102444800000 &&
+        data.timezoneOffset is string && data.timezoneOffset.size() >= 1 && data.timezoneOffset.size() <= 16 &&
+        data.unvalidated is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRawChunk(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 512 &&
+        data.rawByteLength is int && data.rawByteLength >= 0 && data.rawByteLength <= 131072 &&
+        data.base64Data is string && data.base64Data.size() <= 180000 &&
+        data.sha256 is string && data.sha256.size() == 64 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSyncStatus(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.sourceKey is string && data.sourceKey.size() >= 1 && data.sourceKey.size() <= 60 &&
+        data.state in ['IDLE', 'SYNCING', 'QUEUED_OFFLINE', 'PERMISSION_NEEDED', 'ERROR'] &&
+        data.lastSyncedAtEpochMs is int && data.lastSyncedAtEpochMs >= 0 && data.lastSyncedAtEpochMs <= 4102444800000 &&
+        data.lastSummary is string && data.lastSummary.size() <= 300 &&
+        data.pendingQueueCount is int && data.pendingQueueCount >= 0 && data.pendingQueueCount <= 100000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGattSnapshot(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.deviceFingerprint is string && data.deviceFingerprint.size() >= 1 && data.deviceFingerprint.size() <= 40 &&
+        data.mtuNegotiated is int && data.mtuNegotiated >= 0 && data.mtuNegotiated <= 1024 &&
+        data.serviceCount is int && data.serviceCount >= 0 && data.serviceCount <= 200 &&
+        data.characteristicCount is int && data.characteristicCount >= 0 && data.characteristicCount <= 1000 &&
+        data.summaryJson is string && data.summaryJson.size() <= 50000 &&
+        data.probedAtEpochMs is int && data.probedAtEpochMs > 0 && data.probedAtEpochMs <= 4102444800000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDiagnosticEvent(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.severity in ['INFO', 'WARN', 'ERROR'] &&
+        data.subsystem in ['BLE', 'HC', 'CSV', 'PARSER', 'SYNC', 'CLOUD'] &&
+        data.eventCode is string && data.eventCode.size() >= 1 && data.eventCode.size() <= 60 &&
+        data.message is string && data.message.size() <= 500 &&
+        data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000 &&
+        data.errorCode is string && data.errorCode.size() <= 80 &&
+        data.mappingField is string && data.mappingField.size() <= 80 &&
+        data.deviceFingerprint is string && data.deviceFingerprint.size() <= 40 &&
+        data.appVersion is string && data.appVersion.size() <= 30 &&
+        data.osApi is int && data.osApi >= 0 && data.osApi <= 100 &&
+        data.occurredAtEpochMs is int && data.occurredAtEpochMs > 0 && data.occurredAtEpochMs <= 4102444800000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDiagnosticReport(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.redactionLevel in ['METADATA_ONLY', 'MASKED_SAMPLES', 'OPT_IN_READINGS'] &&
+        data.bundleJson is string && data.bundleJson.size() <= 50000 &&
+        data.aiReviewText is string && data.aiReviewText.size() <= 10000 &&
+        data.eventCount is int && data.eventCount >= 0 && data.eventCount <= 500 &&
+        data.generatedAtEpochMs is int && data.generatedAtEpochMs > 0 && data.generatedAtEpochMs <= 4102444800000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidImportBatch(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 100 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 50000 &&
+        data.unit is string && data.unit.size() <= 40 &&
+        data.timezoneNote is string && data.timezoneNote.size() <= 120 &&
+        data.dateRangeLabel is string && data.dateRangeLabel.size() <= 120 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDueDiligence(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.itemNumber is int && data.itemNumber >= 1 && data.itemNumber <= 50 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.status in ['NOT_ASKED', 'ASKED', 'ANSWERED', 'VERIFIED', 'BLOCKER'] &&
+        data.answerNote is string && data.answerNote.size() <= 2000 &&
+        data.evidenceRef is string && data.evidenceRef.size() <= 300 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVisitPrep(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.timeWindow is string && data.timeWindow.size() >= 1 && data.timeWindow.size() <= 60 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 6000 &&
+        data.limitations is string && data.limitations.size() >= 1 && data.limitations.size() <= 2000 &&
+        data.questions is list && data.questions.size() <= 20 && (data.questions.size() == 0 || data.questions[0] is string) &&
+        data.evidenceCount is int && data.evidenceCount >= 0 && data.evidenceCount <= 10000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoachMessage(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.role in ['USER', 'COACH'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 10000 &&
+        data.evidenceNote is string && data.evidenceNote.size() <= 500 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      // No profile doc needed yet; keep strictly private to owner
+      allow read, write: if false;
+
+      match /health_records/{recordId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow create: if isOwner(userId) && isValidId(recordId) &&
+          incoming().keys().hasAll([
+            'userId', 'category', 'sourceType', 'sourceName', 'title',
+            'unit', 'recordedAtEpochMs', 'timezoneOffset', 'unvalidated',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'category', 'sourceType', 'sourceName', 'title',
+            'numericValue', 'textValue', 'unit', 'recordedAtEpochMs',
+            'timezoneOffset', 'notes', 'qualityNote', 'unvalidated',
+            'importBatchId', 'rawCaptureId', 'parserVersion',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidHealthRecord(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(recordId) &&
+          isValidHealthRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'sourceType', 'sourceName', 'title', 'numericValue',
+            'textValue', 'unit', 'recordedAtEpochMs', 'timezoneOffset',
+            'notes', 'qualityNote', 'unvalidated', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+
+      match /raw_captures/{captureId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(captureId);
+        allow create: if isOwner(userId) && isValidId(captureId) &&
+          incoming().keys().hasAll([
+            'userId', 'sourcePipeline', 'captureKind', 'deviceFingerprint',
+            'byteLength', 'chunkCount', 'sha256', 'parserVersion',
+            'startedAtEpochMs', 'endedAtEpochMs', 'timezoneOffset',
+            'unvalidated', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'sourcePipeline', 'captureKind', 'deviceFingerprint',
+            'byteLength', 'chunkCount', 'sha256', 'parserVersion',
+            'startedAtEpochMs', 'endedAtEpochMs', 'timezoneOffset',
+            'unvalidated', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidRawCapture(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(captureId);
+
+        match /chunks/{chunkId} {
+          allow list: if isOwner(userId);
+          allow get: if isOwner(userId) && isValidId(chunkId);
+          allow create: if isOwner(userId) && isValidId(chunkId) &&
+            incoming().keys().hasAll([
+              'userId', 'chunkIndex', 'rawByteLength', 'base64Data',
+              'sha256', 'createdAt', 'updatedAt'
+            ]) &&
+            incoming().keys().hasOnly([
+              'userId', 'chunkIndex', 'rawByteLength', 'base64Data',
+              'sha256', 'createdAt', 'updatedAt'
+            ]) &&
+            isValidRawChunk(incoming(), userId);
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(chunkId);
+        }
+      }
+
+      match /sync_status/{sourceKey} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(sourceKey);
+        allow create, update: if isOwner(userId) && isValidId(sourceKey) &&
+          incoming().keys().hasAll([
+            'userId', 'sourceKey', 'state', 'lastSyncedAtEpochMs',
+            'lastSummary', 'pendingQueueCount', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'sourceKey', 'state', 'lastSyncedAtEpochMs',
+            'lastSummary', 'pendingQueueCount', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidSyncStatus(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(sourceKey);
+      }
+
+      match /gatt_snapshots/{snapshotId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(snapshotId);
+        allow create: if isOwner(userId) && isValidId(snapshotId) &&
+          incoming().keys().hasAll([
+            'userId', 'deviceFingerprint', 'mtuNegotiated', 'serviceCount',
+            'characteristicCount', 'summaryJson', 'probedAtEpochMs',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'deviceFingerprint', 'mtuNegotiated', 'serviceCount',
+            'characteristicCount', 'summaryJson', 'probedAtEpochMs',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidGattSnapshot(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(snapshotId);
+      }
+
+      match /diagnostic_events/{eventId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow create: if isOwner(userId) && isValidId(eventId) &&
+          incoming().keys().hasAll([
+            'userId', 'severity', 'subsystem', 'eventCode', 'message',
+            'durationMs', 'errorCode', 'mappingField', 'deviceFingerprint',
+            'appVersion', 'osApi', 'occurredAtEpochMs', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'severity', 'subsystem', 'eventCode', 'message',
+            'durationMs', 'errorCode', 'mappingField', 'deviceFingerprint',
+            'appVersion', 'osApi', 'occurredAtEpochMs', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidDiagnosticEvent(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+
+      match /diagnostic_reports/{reportId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(reportId);
+        allow create: if isOwner(userId) && isValidId(reportId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'redactionLevel', 'bundleJson',
+            'aiReviewText', 'eventCount', 'generatedAtEpochMs',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'redactionLevel', 'bundleJson',
+            'aiReviewText', 'eventCount', 'generatedAtEpochMs',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidDiagnosticReport(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(reportId);
+      }
+
+      match /import_batches/{batchId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(batchId);
+        allow create: if isOwner(userId) && isValidId(batchId) &&
+          incoming().keys().hasAll([
+            'userId', 'sourceName', 'fileName', 'recordCount', 'unit',
+            'timezoneNote', 'dateRangeLabel', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'sourceName', 'fileName', 'recordCount', 'unit',
+            'timezoneNote', 'dateRangeLabel', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidImportBatch(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(batchId);
+      }
+
+      match /due_diligence/{itemId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          incoming().keys().hasAll([
+            'userId', 'itemNumber', 'category', 'status',
+            'answerNote', 'evidenceRef', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'itemNumber', 'category', 'status',
+            'answerNote', 'evidenceRef', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidDueDiligence(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          isValidDueDiligence(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().itemNumber == existing().itemNumber &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'answerNote', 'evidenceRef', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /visit_preps/{prepId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(prepId);
+        allow create: if isOwner(userId) && isValidId(prepId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'timeWindow', 'summary', 'limitations',
+            'questions', 'evidenceCount', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'timeWindow', 'summary', 'limitations',
+            'questions', 'evidenceCount', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidVisitPrep(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(prepId) &&
+          isValidVisitPrep(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'summary', 'limitations', 'questions', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(prepId);
+      }
+
+      match /coach_messages/{messageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow create: if isOwner(userId) && isValidId(messageId) &&
+          incoming().keys().hasAll([
+            'userId', 'role', 'text', 'evidenceNote', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'role', 'text', 'evidenceNote', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCoachMessage(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

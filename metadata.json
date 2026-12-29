@@ -1,0 +1,6 @@
+{
+  "name": "Health Coach",
+  "description": "Personal health coach and provenance-tracked journal with Dexcom G7 CSV import, clinician visit prep, and E910 due-diligence tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
