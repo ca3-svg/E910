@@ -141,6 +141,47 @@ service cloud.firestore {
         data.aiReviewText is string && data.aiReviewText.size() <= 10000 &&
         data.eventCount is int && data.eventCount >= 0 && data.eventCount <= 500 &&
         data.generatedAtEpochMs is int && data.generatedAtEpochMs > 0 && data.generatedAtEpochMs <= 4102444800000 &&
+        (!('fullPayloadCaptureId' in data) || (data.fullPayloadCaptureId is string && data.fullPayloadCaptureId.size() <= 128)) &&
+        (!('fullPayloadSha256' in data) || (data.fullPayloadSha256 is string && data.fullPayloadSha256.size() == 64)) &&
+        (!('fullPayloadByteLength' in data) || (data.fullPayloadByteLength is int && data.fullPayloadByteLength >= 0 && data.fullPayloadByteLength <= 52428800)) &&
+        (!('payloadChunked' in data) || data.payloadChunked is bool) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBridgeStatus(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 64 &&
+        data.bridgeEnabled is bool &&
+        data.diagnosticsScreenOpen is bool &&
+        data.blePermissionGranted is bool &&
+        data.bluetoothEnabled is bool &&
+        data.bandBondState is string && data.bandBondState.size() <= 32 &&
+        data.bandConnectionState is string && data.bandConnectionState.size() <= 40 &&
+        data.activeCommandId is string && data.activeCommandId.size() <= 128 &&
+        data.lastReportId is string && data.lastReportId.size() <= 128 &&
+        data.lastHeartbeatEpochMs is int && data.lastHeartbeatEpochMs >= 0 && data.lastHeartbeatEpochMs <= 4102444800000 &&
+        data.appVersion is string && data.appVersion.size() <= 30 &&
+        data.osApi is int && data.osApi >= 0 && data.osApi <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBridgeCommand(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.commandType == 'RUN_FULL_PROBE' &&
+        data.probeName == 'full_read_only_probe' &&
+        data.listenWindowSec is int && data.listenWindowSec >= 5 && data.listenWindowSec <= 20 &&
+        data.redactionLevel == 'MASKED_SAMPLES' &&
+        data.status in ['PENDING', 'RUNNING', 'COMPLETED', 'FAILED', 'EXPIRED', 'DENIED'] &&
+        data.requestedAtEpochMs is int && data.requestedAtEpochMs > 0 && data.requestedAtEpochMs <= 4102444800000 &&
+        data.expiresAtEpochMs is int && data.expiresAtEpochMs >= data.requestedAtEpochMs && data.expiresAtEpochMs <= 4102444800000 &&
+        data.startedAtEpochMs is int && data.startedAtEpochMs >= 0 && data.startedAtEpochMs <= 4102444800000 &&
+        data.completedAtEpochMs is int && data.completedAtEpochMs >= 0 && data.completedAtEpochMs <= 4102444800000 &&
+        data.resultReportId is string && data.resultReportId.size() <= 128 &&
+        data.resultCaptureId is string && data.resultCaptureId.size() <= 128 &&
+        data.errorCode is string && data.errorCode.size() <= 60 &&
+        data.errorMessage is string && data.errorMessage.size() <= 300 &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -326,11 +367,73 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'userId', 'title', 'redactionLevel', 'bundleJson',
             'aiReviewText', 'eventCount', 'generatedAtEpochMs',
+            'fullPayloadCaptureId', 'fullPayloadSha256',
+            'fullPayloadByteLength', 'payloadChunked',
             'createdAt', 'updatedAt'
           ]) &&
           isValidDiagnosticReport(incoming(), userId);
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(reportId);
+      }
+
+      match /bridge_status/{deviceId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow create, update: if isOwner(userId) && isValidId(deviceId) &&
+          incoming().keys().hasAll([
+            'userId', 'deviceId', 'bridgeEnabled', 'diagnosticsScreenOpen',
+            'blePermissionGranted', 'bluetoothEnabled', 'bandBondState',
+            'bandConnectionState', 'activeCommandId', 'lastReportId',
+            'lastHeartbeatEpochMs', 'appVersion', 'osApi',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'deviceId', 'bridgeEnabled', 'diagnosticsScreenOpen',
+            'blePermissionGranted', 'bluetoothEnabled', 'bandBondState',
+            'bandConnectionState', 'activeCommandId', 'lastReportId',
+            'lastHeartbeatEpochMs', 'appVersion', 'osApi',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidBridgeStatus(incoming(), userId);
+        allow delete: if false;
+      }
+
+      match /bridge_commands/{commandId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(commandId);
+        allow create: if isOwner(userId) && isValidId(commandId) &&
+          incoming().status == 'PENDING' &&
+          incoming().keys().hasAll([
+            'userId', 'commandType', 'probeName', 'listenWindowSec',
+            'redactionLevel', 'status', 'requestedAtEpochMs',
+            'expiresAtEpochMs', 'startedAtEpochMs', 'completedAtEpochMs',
+            'resultReportId', 'resultCaptureId', 'errorCode',
+            'errorMessage', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'commandType', 'probeName', 'listenWindowSec',
+            'redactionLevel', 'status', 'requestedAtEpochMs',
+            'expiresAtEpochMs', 'startedAtEpochMs', 'completedAtEpochMs',
+            'resultReportId', 'resultCaptureId', 'errorCode',
+            'errorMessage', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidBridgeCommand(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(commandId) &&
+          isValidBridgeCommand(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().commandType == existing().commandType &&
+          incoming().probeName == existing().probeName &&
+          incoming().listenWindowSec == existing().listenWindowSec &&
+          incoming().redactionLevel == existing().redactionLevel &&
+          incoming().requestedAtEpochMs == existing().requestedAtEpochMs &&
+          incoming().expiresAtEpochMs == existing().expiresAtEpochMs &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'startedAtEpochMs', 'completedAtEpochMs',
+            'resultReportId', 'resultCaptureId', 'errorCode',
+            'errorMessage', 'updatedAt'
+          ]);
+        allow delete: if false;
       }
 
       match /import_batches/{batchId} {

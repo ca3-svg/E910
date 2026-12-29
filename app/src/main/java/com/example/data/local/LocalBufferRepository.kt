@@ -195,5 +195,6 @@ class LocalBufferRepository(private val dao: LocalBufferDao) {
         const val CURSOR_SYNC_INTERVAL_HOURS = "sync_interval_hours"
         const val CURSOR_LAST_SYNC_MS = "last_sync_epoch_ms"
         const val CURSOR_LAST_SYNC_SUMMARY = "last_sync_summary"
+        const val CURSOR_REMOTE_BRIDGE_ENABLED = "remote_bridge_enabled"
     }
 }

@@ -55,7 +55,11 @@ import com.example.data.DueDiligenceStatus
 import com.example.data.E910ReferenceData
 import com.example.data.ProtocolComparisonRow
 import com.example.ui.DataUiState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.DevicesViewModel
 import com.example.ui.components.CautionBanner
@@ -102,7 +106,31 @@ fun DevicesScreen(
     val bundlePreview by devicesVm.bundlePreview.collectAsStateWithLifecycle()
     val diagAiState by devicesVm.diagAiState.collectAsStateWithLifecycle()
     val writeSandboxUnlocked by devicesVm.writeSandboxUnlocked.collectAsStateWithLifecycle()
+    val remoteBridgeState by devicesVm.remoteBridgeState.collectAsStateWithLifecycle()
     val statusBanner by devicesVm.statusBanner.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Strictly bind remote MCP bridge listener to Diag tab visibility AND foreground lifecycle
+    DisposableEffect(selectedSubTab, lifecycleOwner) {
+        val isDiagTab = selectedSubTab == 2
+        val updateVisibility = {
+            val isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            devicesVm.setDiagnosticsScreenVisible(isDiagTab && isResumed)
+        }
+        updateVisibility()
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> updateVisibility()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> devicesVm.setDiagnosticsScreenVisible(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            devicesVm.setDiagnosticsScreenVisible(false)
+        }
+    }
 
     LaunchedEffect(statusBanner) {
         statusBanner?.let {
@@ -206,6 +234,7 @@ fun DevicesScreen(
                 2 -> devicesDiagnosticsContent(
                     devicesVm = devicesVm,
                     bleState = bleState,
+                    remoteBridgeState = remoteBridgeState,
                     probeProgress = probeProgress,
                     lastProbeReport = lastProbeReport,
                     discoveredServices = discoveredServices,

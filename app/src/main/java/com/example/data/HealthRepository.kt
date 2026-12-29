@@ -1,7 +1,10 @@
 package com.example.data
 
+import com.example.BuildConfig
 import com.example.core.OperationType
 import com.example.core.ParsedGlucoseReading
+import com.example.core.RemoteBridgeCommand
+import com.example.core.RemoteBridgePolicy
 import com.example.core.handleFirestoreError
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -556,7 +559,7 @@ class HealthRepository(
                                 "errorCode" to evt.errorCode.take(80),
                                 "mappingField" to evt.mappingField.take(80),
                                 "deviceFingerprint" to evt.deviceFingerprint.take(40),
-                                "appVersion" to "1.0",
+                                "appVersion" to BuildConfig.VERSION_NAME.take(30),
                                 "osApi" to evt.osApi.coerceIn(0, 100),
                                 "occurredAtEpochMs" to evt.occurredAtEpochMs.coerceIn(1L, 4102444800000L),
                                 "createdAt" to FieldValue.serverTimestamp(),
@@ -581,32 +584,156 @@ class HealthRepository(
 
     suspend fun uploadDiagnosticReport(
         userId: String,
-        report: com.example.data.local.LocalDiagnosticReportEntity
+        report: com.example.data.local.LocalDiagnosticReportEntity,
+        fullPayloadCaptureId: String? = null,
+        fullPayloadSha256: String? = null,
+        fullPayloadByteLength: Long? = null,
+        payloadChunked: Boolean = false
     ): Result<Unit> {
         val docPath = "users/$userId/diagnostic_reports/${report.reportId}"
         return try {
             val uid = requireUid(userId)
             val docRef = userDoc(uid).collection("diagnostic_reports").document(report.reportId)
             if (!docRef.get().await().exists()) {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "title" to report.title.take(120),
-                        "redactionLevel" to report.redactionLevel,
-                        "bundleJson" to report.bundleJson.take(48000),
-                        "aiReviewText" to report.aiReviewText.take(10000),
-                        "eventCount" to report.eventCount.coerceIn(0, 500),
-                        "generatedAtEpochMs" to report.generatedAtEpochMs.coerceIn(1L, 4102444800000L),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val payload = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "title" to report.title.take(120),
+                    "redactionLevel" to report.redactionLevel,
+                    "bundleJson" to report.bundleJson.take(48000),
+                    "aiReviewText" to report.aiReviewText.take(10000),
+                    "eventCount" to report.eventCount.coerceIn(0, 500),
+                    "generatedAtEpochMs" to report.generatedAtEpochMs.coerceIn(1L, 4102444800000L),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!fullPayloadCaptureId.isNullOrBlank()) {
+                    payload["fullPayloadCaptureId"] = fullPayloadCaptureId.take(128)
+                }
+                if (!fullPayloadSha256.isNullOrBlank() && fullPayloadSha256.length == 64) {
+                    payload["fullPayloadSha256"] = fullPayloadSha256
+                }
+                if (fullPayloadByteLength != null && fullPayloadByteLength >= 0L) {
+                    payload["fullPayloadByteLength"] = fullPayloadByteLength.coerceAtMost(52_428_800L)
+                }
+                if (payloadChunked || !fullPayloadCaptureId.isNullOrBlank()) {
+                    payload["payloadChunked"] = payloadChunked
+                }
+                docRef.set(payload.filterValues { it != null }).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertBridgeStatus(
+        userId: String,
+        deviceId: String,
+        bridgeEnabled: Boolean,
+        diagnosticsScreenOpen: Boolean,
+        blePermissionGranted: Boolean,
+        bluetoothEnabled: Boolean,
+        bandBondState: String,
+        bandConnectionState: String,
+        activeCommandId: String,
+        lastReportId: String,
+        lastHeartbeatEpochMs: Long,
+        appVersion: String,
+        osApi: Int
+    ): Result<Unit> {
+        val safeDeviceId = deviceId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64)
+        val docPath = "users/$userId/bridge_status/$safeDeviceId"
+        return try {
+            val uid = requireUid(userId)
+            val docRef = userDoc(uid).collection("bridge_status").document(safeDeviceId)
+            val exists = docRef.get().await().exists()
+            val fields = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "deviceId" to safeDeviceId,
+                "bridgeEnabled" to bridgeEnabled,
+                "diagnosticsScreenOpen" to diagnosticsScreenOpen,
+                "blePermissionGranted" to blePermissionGranted,
+                "bluetoothEnabled" to bluetoothEnabled,
+                "bandBondState" to bandBondState.take(32),
+                "bandConnectionState" to bandConnectionState.take(40),
+                "activeCommandId" to activeCommandId.take(128),
+                "lastReportId" to lastReportId.take(128),
+                "lastHeartbeatEpochMs" to lastHeartbeatEpochMs.coerceIn(0L, 4102444800000L),
+                "appVersion" to appVersion.take(30),
+                "osApi" to osApi.coerceIn(0, 100),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (exists) {
+                docRef.update(fields).await()
+            } else {
+                fields["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(fields).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observePendingBridgeCommands(userId: String): Flow<List<RemoteBridgeCommand>> =
+        userDoc(userId).collection("bridge_commands")
+            .whereEqualTo("status", "PENDING")
+            .limit(5)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val data = doc.data ?: return@mapNotNull null
+                    RemoteBridgeCommand(
+                        commandId = doc.id,
+                        userId = data["userId"] as? String ?: "",
+                        commandType = data["commandType"] as? String ?: "",
+                        probeName = data["probeName"] as? String ?: "",
+                        listenWindowSec = (data["listenWindowSec"] as? Number)?.toInt() ?: 0,
+                        redactionLevel = data["redactionLevel"] as? String ?: "",
+                        status = data["status"] as? String ?: "",
+                        requestedAtEpochMs = (data["requestedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+                        expiresAtEpochMs = (data["expiresAtEpochMs"] as? Number)?.toLong() ?: 0L,
+                        hasDisallowedFields = RemoteBridgePolicy.hasDisallowedFieldNames(data.keys)
+                    )
+                }
+            }
+
+    suspend fun updateBridgeCommandStatus(
+        userId: String,
+        commandId: String,
+        status: String,
+        startedAtEpochMs: Long? = null,
+        completedAtEpochMs: Long? = null,
+        resultReportId: String? = null,
+        resultCaptureId: String? = null,
+        errorCode: String? = null,
+        errorMessage: String? = null
+    ): Result<Unit> {
+        val docPath = "users/$userId/bridge_commands/$commandId"
+        return try {
+            val uid = requireUid(userId)
+            val updates = mutableMapOf<String, Any>(
+                "status" to status,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (startedAtEpochMs != null) updates["startedAtEpochMs"] = startedAtEpochMs.coerceIn(0L, 4102444800000L)
+            if (completedAtEpochMs != null) updates["completedAtEpochMs"] = completedAtEpochMs.coerceIn(0L, 4102444800000L)
+            if (resultReportId != null) updates["resultReportId"] = resultReportId.take(128)
+            if (resultCaptureId != null) updates["resultCaptureId"] = resultCaptureId.take(128)
+            if (errorCode != null) updates["errorCode"] = errorCode.take(60)
+            if (errorMessage != null) updates["errorMessage"] = errorMessage.take(300)
+            userDoc(uid).collection("bridge_commands").document(commandId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

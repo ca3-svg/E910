@@ -18,6 +18,10 @@ import com.example.core.FullProbeReport
 import com.example.core.HealthConnectStatus
 import com.example.core.HealthConnectSyncer
 import com.example.core.HealthSyncWorker
+import com.example.core.RemoteBridgeController
+import com.example.core.RemoteBridgePolicy
+import com.example.core.RemoteBridgeUiState
+import com.example.core.RemoteProbeExecutionOutcome
 import com.example.core.ScannedBleDevice
 import com.example.core.SyncCoordinator
 import com.example.data.DiagnosticSeverity
@@ -58,13 +62,26 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     private val db = FirebaseFirestore.getInstance(
         application.getString(R.string.firestore_database_id)
     )
+    private val healthRepository = HealthRepository(db)
     private val authProvider = FirebaseAuthProvider()
-    private val cloudVault = FirestoreCloudVaultAdapter(HealthRepository(db))
+    private val cloudVault = FirestoreCloudVaultAdapter(healthRepository)
     private val syncCoordinator = SyncCoordinator(application, localBuffer, authProvider, cloudVault)
     private val diagnosticAi: DiagnosticAiReviewProvider = DiagnosticsAiService()
 
     val hcSyncer = HealthConnectSyncer(application, localBuffer)
     val bleManager = BleGattManager(application, localBuffer)
+
+    private val remoteBridge = RemoteBridgeController(
+        localBuffer = localBuffer,
+        authProvider = authProvider,
+        repository = healthRepository,
+        bleManager = bleManager,
+        onExecuteReadOnlyProbe = { listenWindowSec, redactionLevel ->
+            executeAndUploadProbe(listenWindowSec = listenWindowSec, redactionLevel = redactionLevel)
+        }
+    )
+
+    val remoteBridgeState: StateFlow<RemoteBridgeUiState> = remoteBridge.uiState
 
     val backendLabel: String = cloudVault.backendLabel
 
@@ -217,27 +234,110 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     fun subscribeNotifications(serviceUuid: String, charUuid: String) =
         bleManager.enableNotificationsForCapture(serviceUuid, charUuid)
 
+    fun setRemoteBridgeEnabled(enabled: Boolean) = remoteBridge.setLocalToggleEnabled(enabled)
+    fun setDiagnosticsScreenVisible(visible: Boolean) = remoteBridge.setDiagnosticsScreenVisible(visible)
+
     fun runFullDiagnosticProbe(listenWindowSec: Int = 10) {
         if (probeProgress.value != null) return
         viewModelScope.launch {
-            val res = bleManager.runFullDiagnosticProbe(listenWindowSec = listenWindowSec)
+            val res = executeAndUploadProbe(
+                listenWindowSec = listenWindowSec,
+                redactionLevel = RedactionLevel.MASKED_SAMPLES
+            )
             res.fold(
-                onSuccess = { report ->
-                    localBuffer.saveDiagnosticReport(
-                        title = "Full Probe: ${report.deviceFingerprint} (${report.serviceCount} svc)",
-                        redactionLevel = _selectedRedaction.value.name,
-                        bundleJson = report.rawJson,
-                        aiReviewText = "",
-                        eventCount = report.steps.size
-                    )
+                onSuccess = { outcome ->
                     refreshDiagnosticPreview()
-                    _statusBanner.value = "Full diagnostic probe complete: ${report.serviceCount} services, ${report.characteristicCount} chars, ${report.descriptorCount} descriptors."
+                    val chunkSuffix = if (outcome.captureId != null) " (chunked full JSON uploaded)" else " (uploaded)"
+                    val cloudNote = if (authProvider.currentUserId() != null) chunkSuffix else " (saved locally)"
+                    _statusBanner.value = "Full diagnostic probe complete: ${outcome.serviceCount} services, ${outcome.characteristicCount} chars$cloudNote."
                 },
                 onFailure = { err ->
                     _statusBanner.value = "Probe failed: ${err.message ?: "check BLE connection"}"
                 }
             )
         }
+    }
+
+    private suspend fun executeAndUploadProbe(
+        listenWindowSec: Int,
+        redactionLevel: RedactionLevel
+    ): Result<RemoteProbeExecutionOutcome> {
+        val safeWindow = listenWindowSec.coerceIn(
+            RemoteBridgePolicy.MIN_LISTEN_WINDOW_SEC,
+            RemoteBridgePolicy.MAX_LISTEN_WINDOW_SEC
+        )
+        val probeRes = bleManager.runFullDiagnosticProbe(listenWindowSec = safeWindow)
+        val report = probeRes.getOrElse { return Result.failure(it) }
+
+        val prepared = RemoteBridgePolicy.prepareReportUpload(
+            title = "Full Probe: ${report.deviceFingerprint} (${report.serviceCount} svc)",
+            redactionLevel = redactionLevel,
+            rawBundleJson = report.rawJson,
+            deviceFingerprint = report.deviceFingerprint,
+            serviceCount = report.serviceCount,
+            characteristicCount = report.characteristicCount,
+            descriptorCount = report.descriptorCount,
+            eventCount = report.steps.size
+        )
+
+        var overflowCaptureId: String? = null
+        var overflowUploaded = true
+        val uid = authProvider.currentUserId()
+        if (prepared.shouldChunk) {
+            val cap = localBuffer.archiveRawBytes(
+                sourcePipeline = "BLE_DIAG_REPORT",
+                captureKind = "PROBE_REPORT_JSON",
+                deviceFingerprint = report.deviceFingerprint,
+                bytes = prepared.fullUtf8Bytes,
+                parserVersion = "probe_v1",
+                startedAtEpochMs = report.startedAtEpochMs,
+                endedAtEpochMs = report.completedAtEpochMs,
+                timezoneOffset = HealthRepository.currentTimezoneOffset(),
+                unvalidated = true
+            )
+            overflowCaptureId = cap.captureId
+            overflowUploaded = false
+            if (!uid.isNullOrBlank()) {
+                val chunks = localBuffer.getChunksForCapture(cap.captureId)
+                val capUpload = cloudVault.pushRawCapture(uid, cap, chunks)
+                if (capUpload.isSuccess) {
+                    localBuffer.markCaptureSynced(cap.captureId)
+                    overflowUploaded = true
+                }
+            }
+        }
+
+        val savedReport = localBuffer.saveDiagnosticReport(
+            title = prepared.title,
+            redactionLevel = prepared.redactionLevel.name,
+            bundleJson = prepared.inlineBundleJson,
+            aiReviewText = "",
+            eventCount = report.steps.size
+        )
+
+        if (!uid.isNullOrBlank() && overflowUploaded) {
+            val repUpload = healthRepository.uploadDiagnosticReport(
+                userId = uid,
+                report = savedReport,
+                fullPayloadCaptureId = overflowCaptureId,
+                fullPayloadSha256 = if (prepared.shouldChunk) prepared.fullSha256 else null,
+                fullPayloadByteLength = if (prepared.shouldChunk) prepared.fullByteLength else null,
+                payloadChunked = prepared.shouldChunk
+            )
+            if (repUpload.isSuccess) {
+                localBuffer.markDiagnosticReportSynced(savedReport.reportId)
+                remoteBridge.notifyReportUploaded(savedReport.reportId)
+            }
+        }
+
+        return Result.success(
+            RemoteProbeExecutionOutcome(
+                reportId = savedReport.reportId,
+                captureId = overflowCaptureId,
+                serviceCount = report.serviceCount,
+                characteristicCount = report.characteristicCount
+            )
+        )
     }
 
     fun saveTextToUri(uri: Uri, content: String, label: String) {
@@ -378,6 +478,7 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        remoteBridge.release()
         bleManager.release()
         super.onCleared()
     }

@@ -362,4 +362,141 @@ test("Owner can store chunked raw_captures, sync_status, gatt_snapshots, diagnos
       updatedAt: ts,
     })
   );
+
+  // Accept chunked overflow pointer fields on diagnostic_reports
+  await assertSucceeds(
+    aliceRef.collection("diagnostic_reports").doc("rep_chunked").set({
+      userId: ALICE_UID,
+      title: "Full Probe: E910-46B4",
+      redactionLevel: "MASKED_SAMPLES",
+      bundleJson: JSON.stringify({ payloadChunked: true, truncated: false }),
+      aiReviewText: "",
+      eventCount: 6,
+      generatedAtEpochMs: Date.now() - 500,
+      fullPayloadCaptureId: "cap_probe_1",
+      fullPayloadSha256: hash,
+      fullPayloadByteLength: 64200,
+      payloadChunked: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
 });
+
+test("Bridge status and commands enforce owner-only access, bounded read-only probe schema, and immutability", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceRef = aliceDb.collection("users").doc(ALICE_UID);
+  const now = Date.now() - 5000;
+  const ts = new Date(now);
+
+  const validStatus = {
+    userId: ALICE_UID,
+    deviceId: "pixel6_primary",
+    bridgeEnabled: true,
+    diagnosticsScreenOpen: true,
+    blePermissionGranted: true,
+    bluetoothEnabled: true,
+    bandBondState: "BONDED",
+    bandConnectionState: "CONNECTED",
+    activeCommandId: "",
+    lastReportId: "rep_chunked",
+    lastHeartbeatEpochMs: now,
+    appVersion: "4.0",
+    osApi: 36,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  // Valid owner bridge_status create/update
+  await assertSucceeds(aliceRef.collection("bridge_status").doc("pixel6_primary").set(validStatus));
+  await assertSucceeds(
+    aliceRef.collection("bridge_status").doc("pixel6_primary").update({
+      diagnosticsScreenOpen: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Cannot delete status or inject raw MAC/hex field
+  await assertFails(aliceRef.collection("bridge_status").doc("pixel6_primary").delete());
+  await assertFails(
+    aliceRef.collection("bridge_status").doc("pixel6_bad").set({
+      ...validStatus,
+      rawMac: "21:BE:96:99:46:B4",
+    })
+  );
+
+  // Cross-user and unauth cannot read status or commands
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("bridge_status").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("bridge_status").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("bridge_commands").get());
+
+  const validCmd = {
+    userId: ALICE_UID,
+    commandType: "RUN_FULL_PROBE",
+    probeName: "full_read_only_probe",
+    listenWindowSec: 10,
+    redactionLevel: "MASKED_SAMPLES",
+    status: "PENDING",
+    requestedAtEpochMs: now,
+    expiresAtEpochMs: now + 180000,
+    startedAtEpochMs: 0,
+    completedAtEpochMs: 0,
+    resultReportId: "",
+    resultCaptureId: "",
+    errorCode: "",
+    errorMessage: "",
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  await assertSucceeds(aliceRef.collection("bridge_commands").doc("cmd_1").set(validCmd));
+
+  // Owner can update lifecycle status & result pointers
+  await assertSucceeds(
+    aliceRef.collection("bridge_commands").doc("cmd_1").update({
+      status: "COMPLETED",
+      startedAtEpochMs: now + 1000,
+      completedAtEpochMs: now + 12000,
+      resultReportId: "rep_chunked",
+      resultCaptureId: "cap_probe_1",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject immutable parameter tampering and deletion
+  await assertFails(
+    aliceRef.collection("bridge_commands").doc("cmd_1").update({
+      probeName: "wipe_device",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(aliceRef.collection("bridge_commands").doc("cmd_1").delete());
+
+  // Reject arbitrary BLE write / UUID / hex fields, bad listen window, bad redaction
+  await assertFails(
+    aliceRef.collection("bridge_commands").doc("cmd_write").set({
+      ...validCmd,
+      commandType: "BLE_WRITE",
+    })
+  );
+  await assertFails(
+    aliceRef.collection("bridge_commands").doc("cmd_uuid").set({
+      ...validCmd,
+      charUuid: "0000fee1-0000-1000-8000-00805f9b34fb",
+    })
+  );
+  await assertFails(
+    aliceRef.collection("bridge_commands").doc("cmd_long").set({
+      ...validCmd,
+      listenWindowSec: 60,
+    })
+  );
+  await assertFails(
+    aliceRef.collection("bridge_commands").doc("cmd_raw").set({
+      ...validCmd,
+      redactionLevel: "OPT_IN_READINGS",
+    })
+  );
+});
+

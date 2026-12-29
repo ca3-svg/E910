@@ -128,7 +128,7 @@
     },
     "DiagnosticReport": {
       "title": "DiagnosticReport",
-      "description": "Privacy-gated developer diagnostic bundle and optional engineering-only AI review output.",
+      "description": "Privacy-gated developer diagnostic bundle and optional engineering-only AI review output. Large reports (>45 KB) spill full JSON into raw_captures chunks and store pointer metadata here.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -138,10 +138,61 @@
         "aiReviewText": { "type": "string" },
         "eventCount": { "type": "integer" },
         "generatedAtEpochMs": { "type": "integer" },
+        "fullPayloadCaptureId": { "type": "string" },
+        "fullPayloadSha256": { "type": "string" },
+        "fullPayloadByteLength": { "type": "integer" },
+        "payloadChunked": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "title", "redactionLevel", "bundleJson", "aiReviewText", "eventCount", "generatedAtEpochMs", "createdAt", "updatedAt"]
+    },
+    "BridgeStatus": {
+      "title": "BridgeStatus",
+      "description": "Metadata-only heartbeat and readiness status for the owner's Pixel 6 remote MCP bridge (no raw MAC, email, hex payloads, or health readings).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "bridgeEnabled": { "type": "boolean" },
+        "diagnosticsScreenOpen": { "type": "boolean" },
+        "blePermissionGranted": { "type": "boolean" },
+        "bluetoothEnabled": { "type": "boolean" },
+        "bandBondState": { "type": "string" },
+        "bandConnectionState": { "type": "string" },
+        "activeCommandId": { "type": "string" },
+        "lastReportId": { "type": "string" },
+        "lastHeartbeatEpochMs": { "type": "integer" },
+        "appVersion": { "type": "string" },
+        "osApi": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "bridgeEnabled", "diagnosticsScreenOpen", "blePermissionGranted", "bluetoothEnabled", "bandBondState", "bandConnectionState", "activeCommandId", "lastReportId", "lastHeartbeatEpochMs", "appVersion", "osApi", "createdAt", "updatedAt"]
+    },
+    "BridgeCommand": {
+      "title": "BridgeCommand",
+      "description": "Bounded named read-only diagnostic command queued by the owner-only MCP bridge. Never carries arbitrary BLE UUIDs, hex payloads, writes, resets, or DFU instructions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "commandType": { "type": "string", "enum": ["RUN_FULL_PROBE"] },
+        "probeName": { "type": "string", "enum": ["full_read_only_probe"] },
+        "listenWindowSec": { "type": "integer" },
+        "redactionLevel": { "type": "string", "enum": ["MASKED_SAMPLES"] },
+        "status": { "type": "string", "enum": ["PENDING", "RUNNING", "COMPLETED", "FAILED", "EXPIRED", "DENIED"] },
+        "requestedAtEpochMs": { "type": "integer" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "startedAtEpochMs": { "type": "integer" },
+        "completedAtEpochMs": { "type": "integer" },
+        "resultReportId": { "type": "string" },
+        "resultCaptureId": { "type": "string" },
+        "errorCode": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "commandType", "probeName", "listenWindowSec", "redactionLevel", "status", "requestedAtEpochMs", "expiresAtEpochMs", "startedAtEpochMs", "completedAtEpochMs", "resultReportId", "resultCaptureId", "errorCode", "errorMessage", "createdAt", "updatedAt"]
     },
     "ImportBatch": {
       "title": "ImportBatch",
@@ -255,6 +306,14 @@
     "/users/{userId}/coach_messages/{messageId}": {
       "schema": { "$ref": "#/entities/CoachMessage" },
       "description": "Private AI Health Coach conversation history."
+    },
+    "/users/{userId}/bridge_status/{deviceId}": {
+      "schema": { "$ref": "#/entities/BridgeStatus" },
+      "description": "Metadata-only heartbeat and readiness status for the remote MCP bridge."
+    },
+    "/users/{userId}/bridge_commands/{commandId}": {
+      "schema": { "$ref": "#/entities/BridgeCommand" },
+      "description": "Bounded owner-only command queue for named read-only diagnostic probes."
     }
   }
 }

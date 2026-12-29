@@ -60,7 +60,7 @@ object DiagnosticRedactor {
             put("redactionLevel", redactionLevel.name)
             put("redactionLabel", redactionLevel.label)
             put("e910CapabilityStatus", "TO_BE_DISCOVERED_NOT_CONFIRMED")
-            put("appVersion", "3.0")
+            put("appVersion", com.example.BuildConfig.VERSION_NAME)
             put("osApi", Build.VERSION.SDK_INT)
             put("containsPersonalHealthReadings", redactionLevel == RedactionLevel.OPT_IN_READINGS && optInRecords.isNotEmpty())
             put("containsEmail", false)

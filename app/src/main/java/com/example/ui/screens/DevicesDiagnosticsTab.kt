@@ -60,6 +60,7 @@ import com.example.core.DiscoveredService
 import com.example.core.FullProbeProgress
 import com.example.core.FullProbeReport
 import com.example.core.ProbeStepStatus
+import com.example.core.RemoteBridgeUiState
 import com.example.data.DiagnosticSubsystem
 import com.example.data.HealthRepository
 import com.example.data.RedactionLevel
@@ -73,6 +74,7 @@ import com.example.ui.theme.HealthCoachColors
 fun LazyListScope.devicesDiagnosticsContent(
     devicesVm: DevicesViewModel,
     bleState: BleConnectionState,
+    remoteBridgeState: RemoteBridgeUiState,
     probeProgress: FullProbeProgress?,
     lastProbeReport: FullProbeReport?,
     discoveredServices: List<DiscoveredService>,
@@ -90,6 +92,96 @@ fun LazyListScope.devicesDiagnosticsContent(
             body = stringResource(R.string.diagnostics_mode_subtitle),
             icon = Icons.Outlined.Terminal
         )
+    }
+
+    // Remote MCP Bridge (Diag screen only, OFF by default)
+    item(key = "diag_remote_mcp_bridge") {
+        val statusLabel = when {
+            !remoteBridgeState.isSignedIn -> "Sign in required"
+            !remoteBridgeState.isEnabled -> "Off"
+            remoteBridgeState.activeCommandId != null -> "Running"
+            remoteBridgeState.isListening -> "Listening"
+            else -> "Paused"
+        }
+        val statusBg = if (remoteBridgeState.isListening) {
+            HealthCoachColors.semantic.userObservationBg
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+        val statusFg = if (remoteBridgeState.isListening) {
+            HealthCoachColors.semantic.userObservationFg
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Remote MCP Bridge", style = MaterialTheme.typography.titleMedium)
+                            Surface(color = statusBg, shape = RoundedCornerShape(50.dp)) {
+                                Text(
+                                    text = statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusFg,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Off by default. Only accepts named read-only probes (5–20s, MASKED_SAMPLES, MAC/email scrubbed) while this Diag tab is open.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = remoteBridgeState.isEnabled,
+                        onCheckedChange = { devicesVm.setRemoteBridgeEnabled(it) },
+                        modifier = Modifier.testTag("remote_bridge_toggle")
+                    )
+                }
+                Text(
+                    text = remoteBridgeState.statusNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Blocked remotely: arbitrary BLE writes, UUID/hex payloads, pairing resets, firmware/DFU, deletes, and settings.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (remoteBridgeState.lastHeartbeatEpochMs > 0L || remoteBridgeState.lastReportId.isNotBlank()) {
+                    Text(
+                        text = buildString {
+                            if (remoteBridgeState.lastHeartbeatEpochMs > 0L) {
+                                append("Heartbeat: ${HealthRepository.formatEpoch(remoteBridgeState.lastHeartbeatEpochMs)}")
+                            }
+                            if (remoteBridgeState.lastReportId.isNotBlank()) {
+                                if (isNotEmpty()) append(" • ")
+                                append("Last report: ${remoteBridgeState.lastReportId}")
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 
     // 0. Full Device Diagnostic Probe Suite + Direct Export for AI
